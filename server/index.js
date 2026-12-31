@@ -20,6 +20,7 @@ import {
   telegramWebhookSecret,
 } from './lib/telegram.js';
 import { isUrl, resolveInput, runProcess, ytdlpVersion } from './lib/ytdlp.js';
+import { MOVIE_KINDS, getMovieDetail, pickMovieFile, searchMovies } from './lib/movies.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -61,6 +62,7 @@ setInterval(() => {
 const resolveLimit = rateLimit({ windowMs: 60 * 1000, max: 30 });
 const downloadLimit = rateLimit({ windowMs: 10 * 60 * 1000, max: 20 });
 const lyricsLimit = rateLimit({ windowMs: 60 * 1000, max: 40 });
+const catalogLimit = rateLimit({ windowMs: 60 * 1000, max: 90 });
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -139,7 +141,9 @@ app.all(
       const bad = validateMediaUrl(input);
       if (bad) return res.status(400).json({ error: bad });
     }
-    const result = await resolveInput(input, { limit: 8 });
+    const requested = Number(req.body?.limit);
+    const limit = Number.isFinite(requested) ? Math.min(Math.max(Math.round(requested), 1), 16) : 8;
+    const result = await resolveInput(input, { limit });
     res.json(result);
   }),
 );
@@ -164,6 +168,59 @@ app.post(
     if (bad) return res.status(400).json({ error: bad });
     const job = createJob({ url, format, title, artist, duration, thumbnail, height });
     res.status(201).json({ job: publicJob(job) });
+  }),
+);
+
+// ---- Movies / Series / Anime catalog (Internet Archive) -------------------
+app.get(
+  '/api/movies/search',
+  catalogLimit,
+  asyncRoute(async (req, res) => {
+    const kind = Object.prototype.hasOwnProperty.call(MOVIE_KINDS, String(req.query.kind || 'all')) ? String(req.query.kind) : 'all';
+    const q = String(req.query.q || '').slice(0, 200);
+    const limit = Number(req.query.limit);
+    res.json(await searchMovies(q, { kind, limit: Number.isFinite(limit) ? limit : 18 }));
+  }),
+);
+
+app.get(
+  '/api/movies/:id',
+  catalogLimit,
+  asyncRoute(async (req, res) => {
+    res.json(await getMovieDetail(req.params.id));
+  }),
+);
+
+app.post(
+  '/api/movies/download',
+  downloadLimit,
+  asyncRoute(async (req, res) => {
+    const { identifier, file, audio } = req.body || {};
+    const detail = await getMovieDetail(identifier);
+    if (audio) {
+      const picked = pickMovieFile(detail, file);
+      if (!picked) return res.status(404).json({ error: 'This archive item has no video file to convert.' });
+      const job = createJob({
+        url: picked.url,
+        format: 'mp3',
+        title: detail.title,
+        artist: detail.creator,
+        duration: picked.length || detail.duration,
+        thumbnail: detail.thumbnail,
+      });
+      return res.status(201).json({ job: publicJob(job), file: picked });
+    }
+    const picked = pickMovieFile(detail, file);
+    if (!picked) return res.status(404).json({ error: 'This archive item has no downloadable video file.' });
+    const job = createJob({
+      url: picked.url,
+      format: 'original',
+      title: detail.title,
+      artist: detail.creator,
+      duration: picked.length || detail.duration,
+      thumbnail: detail.thumbnail,
+    });
+    res.status(201).json({ job: publicJob(job), file: picked });
   }),
 );
 

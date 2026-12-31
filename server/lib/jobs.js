@@ -159,8 +159,8 @@ function buildArgs(job) {
     ...formatArgs,
     '-o',
     path.join(DOWNLOADS_DIR, `${job.id}.%(ext)s`),
-    '--add-metadata',
   ];
+  if (job.format !== 'original') args.push('--add-metadata');
   if (job.maxFilesizeBytes) args.push('--max-filesize', String(job.maxFilesizeBytes));
   args.push(job.url);
   return args;

@@ -9,6 +9,8 @@ export const MOVIE_KINDS = {
   silent: { label: 'Silent Era', clause: 'AND collection:(silent_films)' },
   noir: { label: 'Film Noir', clause: 'AND collection:(film_noir)' },
   shorts: { label: 'Shorts', clause: 'AND collection:(short_films)' },
+  anime: { label: 'Anime', clause: 'AND (collection:(anime OR anime_manga OR anime_series) OR subject:anime)' },
+  "series-anime": { label: 'Anime Series', clause: 'AND subject:(anime series OR anime) AND collection:(classic_tv OR television OR anime OR anime_series OR tv)' },
 };
 
 const VIDEO_EXT = /\.(mp4|m4v|mkv|webm|ogv|avi|mpe?g|mov)(\?|$)/i;
@@ -92,6 +94,9 @@ export async function searchMovies(rawQuery, { kind = 'all', limit = 18 } = {}) 
   const clause = MOVIE_KINDS[safeKind].clause;
   if (clause) parts.push(clause.replace(/^AND\s+/, ''));
   parts.push('NOT collection:(fav-* OR software OR audio)');
+  if (!q && (safeKind === 'anime' || safeKind === 'series-anime')) {
+    parts.push('AND (format:(MPEG4 OR h.264 OR "h.264 IA" OR Matroska OR WebM OR "Ogg Video" OR "MPEG4"))');
+  }
 
   const params = new URLSearchParams();
   params.set('q', parts.join(' AND '));
