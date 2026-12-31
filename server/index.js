@@ -128,7 +128,7 @@ app.get(
   }),
 );
 
-app.post(
+app.all(
   '/api/resolve',
   resolveLimit,
   asyncRoute(async (req, res) => {
