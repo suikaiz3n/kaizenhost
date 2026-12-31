@@ -44,7 +44,8 @@ const SECTIONS: { id: Section; label: string; icon: string; group: string }[] = 
 ];
 const NAV_GROUPS = ['Discover', 'Media', 'Cinema', 'Toolkit'];
 const SECTION_IDS = new Set<string>(SECTIONS.map((s) => s.id));
-const EMPTY_SEED = { q: '', nonce: 0 };
+type Seed = { section?: Section; q: string; nonce: number };
+const EMPTY_SEED: Seed = { q: '', nonce: 0 };
 const JOBS_KEY = 'aura.jobs.v1';
 
 function parseHash(): Section {
@@ -101,7 +102,7 @@ type PlayerState = {
   autoplay: boolean;
   nonce: number;
 };
-type DownloadTrackFn = (track: Track, format: 'mp3' | 'm4a' | 'mp4', height?: number) => Promise<unknown>;
+type DownloadTrackFn = (track: Track, format: 'mp3' | 'm4a' | 'mp4', height?: number) => Promise<Job | null>;
 type CopyFn = (text: string, label: string) => void;
 
 // ---------------------------------------------------------------------------
@@ -2073,7 +2074,7 @@ function PlayerBar({ job, meta, onClose }: { job: Job | null; meta: PlayerState;
 // ---------------------------------------------------------------------------
 export default function App() {
   const [section, setSection] = useState<Section>(() => parseHash());
-  const [seed, setSeed] = useState(EMPTY_SEED);
+  const [seed, setSeed] = useState<Seed>(EMPTY_SEED);
   const [status, setStatus] = useState<StatusResult | null>(null);
   const [tg, setTg] = useState<TelegramInfo | null>(null);
   const [tgBusy, setTgBusy] = useState(false);
@@ -2368,7 +2369,8 @@ export default function App() {
   );
 
   const seedFor = (s: Section) => (seed.section === s ? seed : EMPTY_SEED);
-  const tgLive = Boolean(tg?.enabled && tg.username && !tg.error);
+  const tgName = tg && tg.enabled && !tg.error ? tg.username ?? null : null;
+  const tgLive = Boolean(tgName);
   const playerJob = player ? jobs[player.jobId] ?? null : null;
   const sectionMeta = SECTIONS.find((s) => s.id === section);
 
@@ -2414,7 +2416,7 @@ export default function App() {
             <span className={cx('dot', status?.ok && 'on')} /> {status ? (status.ok ? 'Engine online' : 'Engine offline') : 'Connecting…'}
           </div>
           <div className="dot-line">
-            <span className={cx('dot', tgLive && 'on')} /> {tgLive ? `Bot live · @${tg.username}` : 'Telegram bot not configured'}
+            <span className={cx('dot', tgLive && 'on')} /> {tgName ? `Bot live · @${tgName}` : 'Telegram bot not configured'}
           </div>
         </div>
       </aside>
@@ -2442,7 +2444,7 @@ export default function App() {
               <span className={cx('dot', status?.ok && 'on')} /> {status?.ok ? 'Engine online' : 'Checking…'}
             </span>
             <button className="pill pill-btn" onClick={() => navigate('telegram')}>
-              {tgLive ? `✈️ @${tg.username} · live` : '✈️ Telegram bot'}
+              {tgName ? `✈️ @${tgName} · live` : '✈️ Telegram bot'}
             </button>
             <span className="pill current-pill">{sectionMeta?.icon} {sectionMeta?.label}</span>
           </div>
