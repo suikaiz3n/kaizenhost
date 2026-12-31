@@ -146,8 +146,6 @@ function buildArgs(job) {
     '--newline',
     '--no-part',
     '--no-mtime',
-    '--max-downloads',
-    '1',
     '--retries',
     '3',
     ...formatArgs,
