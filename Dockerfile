@@ -8,7 +8,9 @@ COPY . .
 RUN npm run build && npm prune --omit=dev
 FROM node:26-alpine
 # The date keys the build cache so this layer installs today's OS fixes; AppJet keeps it current on deploy.
-RUN echo "os-refresh 2026-12-31" && apk upgrade --no-cache
+RUN echo "os-refresh 2026-12-31" && apk upgrade --no-cache && \
+    apk add --no-cache ffmpeg python3 py3-pip && \
+    pip3 install --no-cache-dir --break-system-packages -U yt-dlp
 WORKDIR /app
 COPY --from=build /app ./
 ENV NODE_ENV=production
