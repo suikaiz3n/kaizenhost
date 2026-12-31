@@ -19,6 +19,12 @@ const MIME = {
   m4a: 'audio/mp4',
   mp4: 'video/mp4',
   webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
+  mov: 'video/quicktime',
+  mpeg: 'video/mpeg',
+  mpg: 'video/mpeg',
+  ogv: 'video/ogg',
   opus: 'audio/ogg',
 };
 
@@ -34,6 +40,8 @@ const FORMATS = {
     args: ['-f', 'bestaudio[ext=m4a]/bestaudio/best', '--extract-audio', '--audio-format', 'm4a', '--audio-quality', '0'],
   },
   mp4: { kind: 'video', ext: 'mp4', args: [] },
+  // Direct media files (e.g. Internet Archive movies) — skip re-encoding and keep the source file.
+  original: { kind: 'video', ext: 'mp4', args: ['-f', 'best/bestvideo+bestaudio'] },
 };
 
 export function videoFormatArgs(height) {
@@ -89,7 +97,7 @@ export function publicJob(job) {
 export function createJob({ url, format = 'mp3', title, artist, duration, thumbnail, height, maxFilesizeBytes, sourceId } = {}) {
   if (!isUrl(url)) throw Object.assign(new Error('A valid media URL is required.'), { status: 400 });
   const fmt = FORMATS[format];
-  if (!fmt) throw Object.assign(new Error(`Unsupported format “${format}”. Use mp3, m4a or mp4.`), { status: 400 });
+  if (!fmt) throw Object.assign(new Error(`Unsupported format “${format}”. Use mp3, m4a, mp4 or original.`), { status: 400 });
   if (Number.isFinite(Number(duration)) && Number(duration) > MAX_DURATION_SECONDS) {
     throw Object.assign(
       new Error(`Track is longer than the ${Math.round(MAX_DURATION_SECONDS / 60)} minute limit.`),
