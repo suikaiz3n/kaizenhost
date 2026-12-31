@@ -44,9 +44,11 @@ function artistVariants(artist) {
 function artistMatches(candidateArtist, wantedArtists) {
   const cand = normalize(candidateArtist);
   if (!cand) return false;
+  const candTight = cand.replace(/\s+/g, '');
   return wantedArtists.some((w) => {
     const n = normalize(w);
-    return n && (cand.includes(n) || n.includes(cand));
+    if (!n) return false;
+    return cand.includes(n) || n.includes(cand) || candTight.includes(n.replace(/\s+/g, '')) || n.replace(/\s+/g, '').includes(candTight);
   });
 }
 
