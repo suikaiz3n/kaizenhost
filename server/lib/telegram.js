@@ -3,12 +3,14 @@ import fs from 'node:fs';
 import { fetchLyrics } from './lyrics.js';
 import { createJob, getJob, publicJob } from './jobs.js';
 import { resolveInput } from './ytdlp.js';
+import { searchMovies } from './movies.js';
 
 const TG_MAX_UPLOAD = 49 * 1024 * 1024;
 const TRACK_CACHE_TTL = 60 * 60 * 1000;
 const TELEGRAM_MSG_LIMIT = 3900;
 
 const trackCache = new Map();
+let webAppUrl = String(process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 
 export function telegramEnabled() {
   return Boolean(process.env.TELEGRAM_BOT_TOKEN);
@@ -90,27 +92,80 @@ function keyboardForTracks(tracks) {
 }
 
 const HELP_TEXT = [
-  '🎧 <b>Media Bot</b>',
+  '🎧 <b>Media Bot — all-in-one downloader</b>',
   '',
   'Send me a song name or paste a link (YouTube, SoundCloud, Deezer, Spotify, …).',
   'I will reply with results and buttons:',
   '• 🎵 <b>MP3</b> — audio converted with ffmpeg',
-  '• 🎬 <b>MP4</b> — merged 720p video',
+  '• 🎬 <b>MP4</b> — merged video',
   '• 📝 <b>Lyrics</b> — synced or plain lyrics from LRCLIB / lyrics.ovh',
+  '',
+  'Commands:',
+  '• /movies &lt;title&gt; — search movies on Internet Archive',
+  '• /series &lt;title&gt; — search classic TV series',
+  '• /anime &lt;title&gt; — search anime titles',
+  '• /app — open the full web app (Spotify-style music, YouTube-style video, Netflix-style movies)',
   '',
   'Telegram uploads are limited to 49 MB, so long videos may be skipped.',
 ].join('\n');
+
+function webKeyboard() {
+  if (!webAppUrl) return undefined;
+  return { inline_keyboard: [[{ text: '🌐 Open Media Hub web app', url: webAppUrl }]] };
+}
+
+async function sendCatalog(chatId, kind, query) {
+  const label = kind === 'series' ? 'TV series' : kind === 'anime' ? 'anime' : 'movies';
+  if (!query) {
+    await callTelegram('sendMessage', { chat_id: chatId, text: `Usage: /${kind} <title> — e.g. /${kind} dracula`, reply_markup: webKeyboard() });
+    return;
+  }
+  const kindKey = kind === 'series' ? 'series' : kind === 'anime' ? 'anime' : 'movie';
+  let result;
+  try {
+    result = await searchMovies(query, { kind: kindKey, limit: 6 });
+  } catch (err) {
+    await callTelegram('sendMessage', { chat_id: chatId, text: `⚠️ ${err.message || 'Catalog search failed.'}` });
+    return;
+  }
+  if (!result.items.length) {
+    await callTelegram('sendMessage', { chat_id: chatId, text: `No ${label} found for “${query}”. Try another search.`, reply_markup: webKeyboard() });
+    return;
+  }
+  const lines = result.items.map((it, i) => {
+    const meta = [it.year, it.creator].filter(Boolean).join(' · ');
+    return `${i + 1}. <a href="${it.pageUrl}"><b>${escapeHtml(it.title)}</b></a>${meta ? `\n   <i>${escapeHtml(meta)}</i>` : ''}`;
+  });
+  await callTelegram('sendMessage', {
+    chat_id: chatId,
+    text: trimLrc(`🎬 <b>${label} results for “${escapeHtml(query)}”</b>\n\n${lines.join('\n')}\n\nOpen the web app to stream-preview and download in top quality:`),
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+    reply_markup: webKeyboard(),
+  });
+}
 
 async function handleTextMessage(message) {
   const chatId = message.chat.id;
   const text = String(message.text || '').trim();
   if (!text) return;
   if (text === '/start' || text === '/help') {
-    await callTelegram('sendMessage', { chat_id: chatId, text: HELP_TEXT, parse_mode: 'HTML' });
+    await callTelegram('sendMessage', { chat_id: chatId, text: HELP_TEXT, parse_mode: 'HTML', reply_markup: webKeyboard() });
+    return;
+  }
+  if (text === '/app' || text === '/web') {
+    const msg = webAppUrl ? `🌐 Open the full web app: ${webAppUrl}` : 'Open the web app link from the app dashboard.';
+    await callTelegram('sendMessage', { chat_id: chatId, text: msg, reply_markup: webKeyboard() });
+    return;
+  }
+  if (/^\/(movies|series|anime)(?:\s|@|$)/i.test(text)) {
+    const [, cmd] = text.match(/^\/(movies|series|anime)/i);
+    const query = text.replace(/^\/(movies|series|anime)(?:@\S+)?\s*/i, '').trim();
+    await sendCatalog(chatId, cmd.toLowerCase() === 'movies' ? 'movie' : cmd.toLowerCase(), query);
     return;
   }
   if (text.startsWith('/')) {
-    await callTelegram('sendMessage', { chat_id: chatId, text: 'Send a song name or a link — try /help for details.' });
+    await callTelegram('sendMessage', { chat_id: chatId, text: 'Send a song name or a link — try /help for details.', reply_markup: webKeyboard() });
     return;
   }
 
@@ -274,6 +329,16 @@ export async function setTelegramWebhook(publicUrl) {
   const secret = telegramWebhookSecret();
   if (secret) payload.secret_token = secret;
   const result = await callTelegram('setWebhook', payload);
+  webAppUrl = base;
+  const commands = [
+    { command: 'start', description: 'Start the bot · web app link' },
+    { command: 'movies', description: 'Search movies' },
+    { command: 'series', description: 'Search TV series' },
+    { command: 'anime', description: 'Search anime' },
+    { command: 'app', description: 'Open the web app' },
+    { command: 'help', description: 'How to use the bot' },
+  ];
+  await callTelegram('setMyCommands', { commands }).catch(() => {});
   return { ok: Boolean(result), url: payload.url, secretProtected: Boolean(secret) };
 }
 
@@ -285,6 +350,8 @@ export async function getTelegramInfo() {
     return {
       enabled: true,
       username: me.username,
+      botUrl: me.username ? `https://t.me/${me.username}` : null,
+      webAppUrl: webAppUrl || null,
       webhookUrl: hook.url || null,
       pendingUpdates: hook.pending_update_count ?? 0,
       secretProtected: Boolean(telegramWebhookSecret()),
